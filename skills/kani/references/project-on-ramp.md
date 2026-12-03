@@ -115,7 +115,9 @@ fake; production runs cannot repoint it from the environment.
 Until a repository has real harnesses, ship the targets as explicit stubs that
 print `FORMAL-SKIP: <target> not yet implemented` and exit zero unless
 `FORMAL_STRICT=1`; document the placeholder status plainly and do not describe a
-`prover-tools kani run` subcommand, which the pinned CLI does not expose.
+`prover-tools kani run` subcommand, which the pinned CLI does not expose. An
+optional placeholder is skipped work, never accepted proof evidence. A gate
+that requires verification must reject the placeholder.
 
 ## 4. CI
 
@@ -130,6 +132,16 @@ Two jobs:
   timeout, `make kani-full`, and a gate that skips when nothing landed in a
   rolling window (calendar-day equality skips fresh commits; clock skew should
   be a soft skip).
+
+Acceptance must compare executed harness names with the expected inventory and
+require `SATISFIED` for every cover essential to the claim. Overall success
+does not imply cover satisfaction. Preserve unwinding failures, unsupported
+checks, interrupted runs, and missing targets as incomplete evidence; ensure
+reports belong to this run. Use an output interface supported by the pin. The
+[result-status reference](https://model-checking.github.io/kani/verification-results.html)
+defines these outcomes. A contradictory-assumption control should expose
+unsatisfied required covers, and a removed harness should fail the inventory
+check. Internal unreachable error assertions can be expected.
 
 Caching Kani is optional and should be measured; `chutoro` measured a cold
 install at about 16 s and removed the cache, `netsuke` caches under
@@ -170,8 +182,9 @@ The estate gates the shape above with tests rather than convention:
 ## 6. Documentation that must move with the code
 
 - A harness inventory table in the developers' guide: harness name,
-  module, bounds (N, alphabet, unwind), what is proved, what is not. Every
-  harness added, retired, or re-bounded updates it in the same PR.
+  module, bounds (N, alphabet, unwind), required covers, assumptions, what is
+  proved, and what is not. Every harness added, retired, or re-bounded updates
+  it in the same PR.
 - Rustdoc on every `#[cfg(kani)]`-only helper stating what it does and
   why it exists (proof tractability, symbolic-state reduction).
 - ExecPlan or ADR status fields, checkbox lists, and quoted unwind values

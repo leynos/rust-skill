@@ -188,3 +188,30 @@ uv run --group dev pytest tests/test_polonius_protocol.py
 ```
 
 The focused run does not replace `make lint` and the full `make test` gate.
+
+## Verification skill examples
+
+The Proptest reference includes a small executable codec and a locked Cargo
+project. From the repository root, fetch its dependencies once, then run the
+example offline with the same pinned nightly used for the compiler controls:
+
+```bash
+cargo +nightly-2026-08-27 fetch --locked \
+  --manifest-path skills/proptest/references/proptest-example/Cargo.toml
+cargo +nightly-2026-08-27 test --offline --locked \
+  --manifest-path skills/proptest/references/proptest-example/Cargo.toml
+```
+
+The six tests cover round-trips, the independently stated byte contract, a
+known-answer vector, a mutually wrong codec that survives round-trips, that
+codec's rejection by the byte contract, and an ordinary property-body panic
+that fails and shrinks. Intentional failures run inside isolated `TestRunner`
+instances and assert their diagnostic and reduced input; they do not count an
+unrelated failure as successful detection or write deliberate failures into
+regression files. Normal properties retain failure persistence.
+
+This focused example is separate from the four repository gates. The Kani and
+Verus references explicitly mark their domain-specific snippets as schematic:
+they need the surrounding production types, predicates, and pinned prover
+toolchains. Passing Markdown, manifest, or Proptest checks does not establish
+that those schematic proofs verify.

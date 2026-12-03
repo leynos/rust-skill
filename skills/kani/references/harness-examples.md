@@ -1,8 +1,8 @@
 # Kani harness examples
 
-Two worked harnesses, with the four-phase pattern flagged. Both target a graph
-with bidirectional links; the same shape transfers to any data structure that
-maintains a paired invariant.
+Three schematic harnesses, with the four-phase pattern flagged. They target a
+graph with bidirectional links; the same shape transfers to any data structure
+that maintains a paired invariant.
 
 ## Smoke test (deterministic)
 
@@ -76,13 +76,13 @@ fn verify_eviction_deferred_cleanup() {
     add_edge_if_missing(&mut graph, 1, 2);
     add_edge_if_missing(&mut graph, 2, 1);
 
-    // Apply an update: node 0 adds node 1 as a neighbour. This must evict
-    // node 2 and stage a deferred cleanup of node 2's stale forward edge.
+    // Apply an update: new node 3 links to candidate node 1. This must
+    // evict node 2 and stage cleanup of node 2's stale forward edge.
     apply_commit_updates(&mut graph, /* new_node */ 3, /* candidates */ &[1])
         .expect("commit-path updates must succeed");
 
     kani::assert(is_bidirectional(&graph), "invariant violated");
-    assert_link(&graph, 1, 0, "node 1 should link to node 0 after eviction");
+    assert_link(&graph, 1, 3, "node 1 should link to node 3 after eviction");
     assert_no_link(&graph, 2, 1, "deferred cleanup should remove the stale edge");
 }
 ```
@@ -104,14 +104,34 @@ fn assert_link(graph: &Graph, src: usize, dst: usize, msg: &str) {
 
 #[cfg(kani)]
 fn assert_no_link(graph: &Graph, src: usize, dst: usize, msg: &str) {
-    let has = graph
-        .node(src)
-        .map(|n| n.neighbours().contains(&dst))
-        .unwrap_or(false);
-    kani::assert(!has, msg);
+    match graph.node(src) {
+        Some(node) => kani::assert(!node.neighbours().contains(&dst), msg),
+        None => kani::assert(false, "source node must exist"),
+    }
 }
 ```
 
 Bundle multi-step setup behind a helper too. `setup_eviction_test_graph` above
 hides the four-node, single-level construction so the harness body reads as the
 scenario, not the bookkeeping.
+
+These snippets omit the production graph definitions. Adapt them to a real
+transition and run that implementation before claiming its behaviour. In the
+eviction scenario above, node 3 is the new node and node 1 must acquire its
+reverse link; keep those identities consistent with the production API.
+
+## Challenge the example's claim
+
+Exercise `assert_no_link` directly on the valid graph, then separately seed a
+stale edge and delete source node 2. The stale-edge case must fail the edge
+obligation; the missing-source case must fail the existence obligation. Test
+the helper directly so an earlier bidirectional check cannot mask which
+obligation failed. Checking only `!has_link` cannot distinguish successful
+cleanup from deleting the node. An unrelated panic or compilation failure is
+not evidence that the intended assertion detected either defect.
+
+For symbolic paths, list required cover names and require `SATISFIED` for each.
+A contradictory-assumption control must fail that acceptance check even if the
+ordinary assertions pass vacuously. The
+[Kani result reference](https://model-checking.github.io/kani/verification-results.html)
+shows that overall success can coexist with zero satisfied covers.

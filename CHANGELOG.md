@@ -117,6 +117,20 @@ The format is based on [Common Changelog](https://common-changelog.org).
 
 ### Changed
 
+- `kani`, `verus`, and `proptest`: distinguish checked claims, assumptions,
+  generated domains, and actual run outcomes. Require intended failures for
+  sensitivity controls, review abstraction boundaries, and link relevant
+  formalverification.fail case lessons to tool-specific guidance.
+- Kani references: reject missing source nodes in negative edge assertions,
+  require satisfied named covers, preserve bounded claims, and correct
+  soundness, completeness, unwinding, and contract-stub guidance.
+- Verus references: export reusable facts through postconditions, audit
+  transitive trust, connect models to executable code, and account for machine
+  arithmetic and current Cargo support.
+- Proptest references: retain independent oracle semantics, clarify ordinary
+  panic shrinking, cover boundaries and histories, and replace the placeholder
+  codec with a locked runnable example that tests property sensitivity.
+
 - `make fmt` and `make check-fmt` run `mdtablefix` 0.6.1 or later directly with
   `--git --include-untracked --wrap --renumber --breaks --ellipsis --fences`,
   `make fmt` then runs `markdownlint-cli2 --fix`, and a `markdownlint` workflow

@@ -5,9 +5,9 @@ description: Write and maintain Kani bounded model checking harnesses for Rust. 
 
 # Kani bounded model checking for Rust
 
-Kani uses the CBMC (C Bounded Model Checker) backend to explore every execution
-path within stated bounds, providing formal guarantees rather than
-probabilistic coverage. Load the `rust-verification` skill first for the
+Kani uses the CBMC (C Bounded Model Checker) backend to explore the behaviours
+represented by a harness and supported semantics within stated input bounds.
+Its guarantees are conditional on that model. Load `rust-verification` for the
 selection rules; load this skill once Kani is the chosen tool.
 
 ## When to apply
@@ -16,9 +16,8 @@ Apply when:
 
 - structural invariants (bidirectional links, uniqueness, ordering,
   reachability) must hold,
-- `unsafe` code needs exhaustive coverage of undefined behaviour
-  (`from_utf8_unchecked`, lifetime-extending `transmute`, `Send + Sync` claims,
-  index or drain arithmetic whose safety rests on an external invariant),
+- `unsafe` code needs checks for supported memory-safety obligations, such as
+  index or drain arithmetic whose safety rests on an external invariant,
 - bounded state machines, dispatch selectors, or parser-like logic need
   verification,
 - a property test should be complemented with exhaustive bounded
@@ -35,6 +34,17 @@ A reviewer request for a harness must be answered one of three ways: land it,
 defer it to a tracked issue with the reason, or decline it with a written
 justification in the developers' guide. A bundled request ("proptest and Kani")
 is two items; track both.
+
+## State the claim
+
+Name the intended behaviour, production entry point, admitted inputs and
+states, and assumptions or abstractions. Establish assumptions through callers,
+runtime checks, or explicit conditional scope. Record the revision, tool
+configuration, bounds, selected harnesses, required covers, and actual outcomes
+in an existing proof comment or PR description. Challenge important claims with
+relevant wrong behaviour; compilation failures and timeouts are not successful
+mutation kills. Changing the domain or promised behaviour changes the claim,
+not just the proof.
 
 ## Installation and project wiring
 
@@ -63,20 +73,22 @@ rationale and the version-file convention.
 A Kani harness is a function annotated with `#[kani::proof]`. It runs under
 symbolic inputs:
 
-- `kani::any::<T>()` produces a symbolic value covering every bit pattern
-  for `T`. Derive `kani::Arbitrary` for custom types.
+- `kani::any::<T>()` produces symbolic valid values through `Arbitrary`:
+  `NonZeroU8`, for example, excludes zero. Review custom implementations as
+  part of the input domain; derive `kani::Arbitrary` where appropriate.
 - `kani::assume(cond)` constrains the search to states the production
   code can actually reach. Only use it to mirror real preconditions, and only
   at the harness's call site, never inside production code.
 - `kani::assert(cond, msg)` is the property under verification. Any input
   satisfying the assumptions that violates the assertion is reported as a
   counter-example.
-- `kani::cover!(cond)` records that a branch is reachable. Every branch
-  the harness claims to exercise needs one; a harness that never reaches the
-  interesting path is green and worthless.
-- `#[kani::unwind(n)]` bounds loop iterations. The bound must be **one
-  greater** than the maximum number of iterations. Prefer it on the harness over
-  `--default-unwind` so the bound is visible and reviewed.
+- `kani::cover!(cond)` asks whether a condition is reachable. Require
+  `SATISFIED` for each named cover essential to the claim: overall success can
+  coexist with unsatisfied covers. Witnesses show reachability, not a complete
+  input domain.
+- `#[kani::unwind(n)]` bounds each loop's unwinding. A simple loop commonly
+  needs its iteration bound plus one; lowered control flow can need more. Keep
+  unwinding checks enabled and prefer the visible harness attribute.
 
 Each harness follows four phases: deterministic setup, nondeterministic
 population, precondition enforcement, invariant assertion.
@@ -108,10 +120,10 @@ fn verify_reverse_edge_reconciliation_2_nodes() {
 ```
 
 The harness drives the production function rather than a re-implementation; the
-unwind bound is tight; assertions check an externally meaningful invariant
-through the same helper production uses. See
-[`references/harness-examples.md`](references/harness-examples.md) for two
-worked harnesses (smoke and eviction-cascade) plus their helpers.
+unwind bound is explicit; assertions check the claimed invariant. A shared
+production predicate can share a bug, so review its semantics independently. See
+[`references/harness-examples.md`](references/harness-examples.md) for three
+schematic harnesses (smoke, reconciliation, and eviction) plus their helpers.
 
 ## The review bar
 
@@ -126,8 +138,9 @@ before opening the PR. The full list with examples is in
 - **No swallowed paths.** `if let Ok(x) = f()` and `unwrap_or(false)`
   before a negative assertion pass vacuously. Assert `Ok`/`Some` first; on an
   unexpected arm, `kani::assert(false, "reason")`.
-- **Prove both directions.** "Every output traces to an input" is not
-  "no output lacks an input".
+- **Prove soundness and completeness.** Every output corresponds to an
+  eligible input, and every eligible input contributes the required output.
+  Preserve multiplicity and order where the contract requires them.
 - **Symbolic inputs match the claim.** A harness documented as covering
   all levels with `level` hardcoded to `0` overstates coverage.
 - **Share the driver.** Put the routine that both proptest and Kani call
@@ -137,8 +150,8 @@ before opening the PR. The full list with examples is in
   documented as concrete numbers (N, alphabet, unwind), not "bounded".
 - **Symbolic setup does not panic.** Deterministic setup on known-good
   inputs may use `.expect()`; setup that consumes symbolic or data-dependent
-  values must not, because a panicking setup path defeats the harness instead
-  of failing the obligation. Validate indices defensively.
+  values must handle each intended case. A setup panic is a failed check, not
+  evidence that the target obligation detected a defect. Validate indices.
 - **Narrow the API instead of proving misuse harmless.**
 
 ## `cfg(kani)` is a different build
@@ -183,11 +196,16 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
   type NodeSet = std::collections::HashSet<NodeId>;
   ```
 
+  This verifies an abstracted build. Establish the relation to production for
+  capacity failures, duplicates, equality, and observable iteration order.
+  Matching methods alone is insufficient. Prove refinement where feasible;
+  otherwise limit the claim and describe bridge tests as sampled evidence.
+
 - Extract a generic kernel and prove it over `u8` with a thin adapter
   harness; this turned an 8 GiB blow-up at N=3 into a 7.6 s proof.
-- Nested loops need N² unwind. Recompute bounds after any refactor that
-  changes traversal shape; bind bound literals to production constants with
-  `const` assertions where the attribute allows it.
+- Nested loops multiply work, but the unwind bound applies to each loop.
+  Recompute bounds after traversal changes and require successful unwinding
+  assertions, including library loops. Couple bounds to production constants.
 - Bounded inputs can exclude branches (overflow handling) that only fire
   outside the bound; add a smoke harness or document the gap.
 - When a requested harness is intractable: measure it (timeout, aborted
@@ -220,14 +238,18 @@ before widening a symbolic input or raising an unwind bound.
 
 ## What Kani detects and what it does not
 
-Detects: panics (including `unwrap` on `None` and out-of-bounds), debug
-arithmetic overflow, null-pointer dereferences in `unsafe`, assertion failures,
-undefined behaviour in `unsafe` blocks, bit-shift overflow.
+Checks supported panic, arithmetic, assertion, and memory-safety obligations.
+It does not detect every form of Rust undefined behaviour or track reference
+lifetimes. Success alone establishes neither lifetime/aliasing correctness nor
+concurrent `Send`/`Sync` correctness; retain the relevant unsafe reasoning and
+other checks. Consult the pinned version's feature and UB limitations.
 
 Does not model: concurrency (atomics and thread-locals are treated as
 sequential — do not use Kani for data-race detection), I/O, unbounded heap
 collections (manual bounds required), async, FFI into an embedded interpreter,
-and floating-point precision (use stubs for trig and `sqrt`).
+and unsupported features of the pinned toolchain. Check floating-point
+intrinsic support explicitly; a stub changes the model and needs a justified
+contract.
 
 ## Project integration
 
@@ -236,9 +258,12 @@ and floating-point precision (use stubs for trig and `sqrt`).
   Kani out of `make test` unless the repository has chosen a fail-closed formal
   gate and documented it.
 - Keep a harness inventory table in the developers' guide (name, module,
-  bounds, what is proved and what is not) and update it in the same PR as any
-  harness change; reviewers treat partial documentation as a failing check.
+  bounds, required covers, what is proved and what is not) in the same PR as
+  any harness change; reviewers treat partial documentation as a failing check.
   Keep ExecPlan status fields and quoted bounds in agreement with the code.
+- Check the selected harness inventory and each required cover's result.
+  Missing targets, unsatisfied covers, unsupported checks, interrupted runs,
+  and stale reports are incomplete evidence. Use the pinned output format.
 - Validate every harness with a one-off mutation: break the production
   code, confirm the harness fails with a meaningful message, then restore.
   Repositories with mutation-evidence tests require a committed patch per
@@ -259,12 +284,14 @@ fn verify_safe_div() { safe_div(kani::any(), kani::any()); }
 ```
 
 Run with `cargo kani -Z function-contracts`. Use `#[kani::stub_verified(name)]`
-elsewhere to replace verified functions with their contracts and cut solver
-load.
+to reduce solver load only when the corresponding `proof_for_contract` harness
+passes in the accepted configuration. Its existence alone is insufficient. This
+example establishes the stated result bound, not complete division semantics.
+Ordinary stubs need explicit, justified modelling assumptions.
 
 ## Hard-won lessons
 
-- Unwind bounds are off-by-one (a 10-iteration loop needs `unwind(11)`).
+- Derive unwind bounds per loop and confirm them with unwinding checks.
 - Heap collections do not scale: even 2-element `Vec`s can take minutes;
   3-element ones often time out. There is a sharp combinatorial cliff between
   2-node and 3-node harnesses for graph problems; `chutoro` retired its 3-node
@@ -306,7 +333,7 @@ load.
   for choosing bounds, running under memory and time caps, and recognizing a
   runaway harness early.
 - [`references/kani-harness-example.rs`](references/kani-harness-example.rs)
-  for a self-contained Rust source illustrating the four-phase shape.
+  for a schematic Rust source illustrating the four-phase shape.
 - The survey behind this guidance:
   `docs/verification-review-failure-modes.md` in the catalogue repository.
 

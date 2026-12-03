@@ -106,6 +106,15 @@ Prefer properties that state behaviour independently of the implementation:
   only when accepting all such input is itself the contract; otherwise assert a
   stronger semantic fact too.
 
+State the intended behaviour, production entry point, admitted domain, and any
+oracle or environment assumptions in the test comment or PR description.
+Preserve relevant boundary inputs when simplifying a strategy. Record the
+revision, effective settings, targets, and outcomes for material assurance
+claims; skipped, rejected, or interrupted work is not completed exploration.
+Challenge important properties with a relevant wrong behaviour. A round trip
+can preserve a shared codec bug, and a constant function can be idempotent: use
+independent semantics where those failures matter.
+
 ## Escalation ladder
 
 Stop at the first rung that answers the question:
@@ -188,8 +197,9 @@ Key pieces:
   the everyday starting points.
 - Each function inside `proptest!` needs its own `#[test]`; without it
   the block compiles, generates nothing, and passes.
-- `prop_assert!`, `prop_assert_eq!`, and `prop_assert_ne!` report
-  failure to the runner instead of panicking; this preserves shrinking.
+- `prop_assert!`, `prop_assert_eq!`, and `prop_assert_ne!` return useful
+  property failures and compose with fallible helpers. Under the normal `std`
+  unwinding runner, property-body panics also fail and can shrink.
 - `prop_assume!(cond)` rejects the current case as not interesting.
   Use it only for cheap rare-edge filtering, only as a precondition before the
   call under test, and never on the output; for anything common, construct
@@ -205,8 +215,11 @@ A worked round-trip example with `prop_compose!`, a state-machine sketch with
 `proptest-state-machine`, and the field-dependent `#[strategy(0..=#n)]` pattern
 from `test-strategy` live in
 [`references/strategy-examples.md`](references/strategy-examples.md). A
-self-contained Rust source is in
-[`references/proptest-example.rs`](references/proptest-example.rs).
+runnable Rust source is in
+[`references/proptest-example.rs`](references/proptest-example.rs), with a
+[locked Cargo example](references/proptest-example/Cargo.toml). Its controls
+show that a mutually wrong codec survives round-trips, an independent byte
+contract rejects it, and an ordinary property-body panic fails and shrinks.
 
 ## Audit the strategy before the assertion
 
@@ -225,6 +238,11 @@ one:
   (exclude the delimiter, prefix the segment) rather than filtering;
 - ranges must match the documented bounds exactly;
 - both branches of any conditional assertion must be constrained.
+- include empty input, duplicates, extrema, and malformed external requests
+  where admitted; assert public rejection behaviour instead of excluding it.
+- for streaming/stateful APIs, consider chunk partitions, repeated calls,
+  finalization, retries, reset/restore, and close/reopen histories. See the
+  strategy reference for targeted examples.
 
 ## The filtering trap
 
@@ -247,8 +265,10 @@ examples live in
 
 ## Anti-patterns
 
-- **`panic!`, `assert!`, or `unwrap` inside the body.** Use
-  `prop_assert*` so the runner can shrink. A `.unwrap()` on a generated value
+- **Unclear failure handling.** Prefer `prop_assert*` for diagnostics and
+  fallible composition. Property-body panics can shrink under the normal
+  unwinding runner; generator/setup panics and process aborts differ. Never
+  convert a production panic into success or rejection. A generated `.unwrap()`
   should become either a strategy that excludes the `None`/`Err` case, when the
   property's precondition genuinely requires success, or a
   `prop_assert!(matches!(..))` on the expected variant; documented `None` and
@@ -263,8 +283,8 @@ examples live in
   "the result equals `f_again(input)`" where `f_again` is the same algorithm,
   the test proves only that the developer can copy code. Use a structurally
   different oracle (reference implementation, slow brute force, prior version),
-  and keep the oracle's construction identical to production down to edge-case
-  clamping.
+  and specify intended boundary semantics independently. Sharing input types is
+  useful; copying the production clamping or normalization can copy its bug.
 - **Tautologies.** An assertion the fixture guarantees by construction,
   or one that does not depend on the generated value, is not a property. A
   property derived from current behaviour rather than the intended invariant
@@ -320,12 +340,13 @@ A passing proptest is strong evidence, not a proof.
   one shared profile helper; `fork` and `cases` multiply, and a downstream
   loader that re-reads `PROPTEST_CASES` can silently override a cap.
 - **Keep the property deterministic.** `HashMap`'s `RandomState` is
-  outside proptest's seed, so shrinking and saved seeds stop reproducing; use
-  ordered or seeded maps for anything the property observes. Do not describe
-  `ProptestConfig::default()` as deterministic. Take the environment lock
-  inside the strategy helper, not across an iteration. No wall-clock assertions
-  inside a property.
-- **Validate every property with a deliberate mutation.** Break the
+  outside proptest's seed. Control or record relevant randomness while keeping
+  production semantics; replacing a production map with `BTreeMap` can hide an
+  ordering bug. If substitution is necessary, test the real configuration
+  separately. Do not describe `ProptestConfig::default()` as deterministic.
+  Take the environment lock inside the strategy helper, not across an
+  iteration. No wall-clock assertions inside a property.
+- **Challenge important properties with a relevant mutation.** Break the
   production code, confirm the property fails with a useful shrunk input, then
   restore. `cargo-mutants` automates this across the suite.
 
@@ -366,16 +387,18 @@ worked example in
 
 - **Strategies decide what you test.** A weak strategy makes a
   strong property look strong. Audit the strategy first.
-- **Shrinking is sacred.** Never panic or `unwrap` inside the body;
-  never tune `cases` to hide a failure; never filter when you can compose.
+- **Preserve failures.** Prefer informative property errors; never tune
+  `cases`, filter, or catch a production panic to hide a defect. Ordinary
+  property-body panic failures can shrink.
 - **Regression files are not regression tests.** Promote each
   failure to a named unit test with the shrunk input pinned.
 - **Derives have edges.** `proptest-derive` is fine for most enums
   and structs; `test-strategy` handles recursive types and field-dependent
   strategies at the cost of an extra dependency.
-- **Pair with `cargo-mutants`.** Proptest shows the property holds
-  for the inputs the strategy reaches; mutation testing shows the property
-  would notice if the production code were wrong. Both are needed.
+- **Use mutation evidence where it resolves doubt.** Proptest samples the
+  strategy's domain; a killed mutant shows sensitivity to that defect. Neither
+  proves the absence of other defects. Avoid a full campaign for a routine
+  property when one targeted control answers the question.
 - **Say what you did not test.** A scope statement costs a paragraph;
   a missing-property warning costs a review round.
 
@@ -398,7 +421,8 @@ worked example in
   for worked strategy patterns, the filtering-trap fix, and the state-machine
   sketch.
 - [`references/proptest-example.rs`](references/proptest-example.rs)
-  for a self-contained Rust source.
+  for a runnable codec property and sensitivity controls, with the command in
+  its source header.
 - Selection between proptest and other verification tools lives in
   [`../rust-verification/SKILL.md`](../rust-verification/SKILL.md).
 - The survey behind this guidance:

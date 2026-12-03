@@ -64,8 +64,9 @@ a dial to turn up until the proof passes.
      boundary next to the attribute.
    - `#[kani::stub_verified(target)]` (run with `-Z function-contracts`) is
      reserved for a target whose contract has its own
-     `#[kani::proof_for_contract]` harness. Ordinary stubs do not need a
-     verified contract.
+     `#[kani::proof_for_contract]` harness that passes in the accepted
+     configuration. Its existence alone is insufficient. Ordinary stubs do not
+     need a verified contract, but their model and assumptions remain trusted.
 6. **Split, don't widen.** Two harnesses at width three with different
    preconditions are usually far cheaper than one at width four. Partition by
    the branch that matters (valid prefix versus malformed lead byte) using

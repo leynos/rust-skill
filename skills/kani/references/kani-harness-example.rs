@@ -2,9 +2,9 @@
 //!
 //! Demonstrates the four-phase harness pattern (setup; nondeterministic
 //! population; precondition enforcement; invariant assertion) plus helper
-//! conventions. Included for reference only; the file is not compiled by
-//! `rustc`. Harnesses are gated behind `#[cfg(kani)]` and executed via
-//! `cargo kani`.
+//! conventions. These schematic snippets omit the production Graph API and
+//! must be adapted to it before running. Harnesses are gated behind
+//! `#[cfg(kani)]` and executed via `cargo kani`.
 //!
 //! Pairs with `skills/kani/SKILL.md` and
 //! `skills/kani/references/harness-examples.md`.
@@ -119,7 +119,7 @@ fn verify_eviction_deferred_cleanup() {
     add_edge_if_missing(&mut graph, 1, 2);
     add_edge_if_missing(&mut graph, 2, 1);
 
-    // Phase 3: Drive production commit-path code
+    // Phase 3: New node 3 links to candidate node 1, evicting node 2.
     apply_commit_updates(&mut graph, /* new_node */ 3, /* candidates */ &[1])
         .expect("commit-path updates must succeed");
 
@@ -128,7 +128,7 @@ fn verify_eviction_deferred_cleanup() {
         is_bidirectional(&graph),
         "bidirectional invariant violated after eviction and deferred cleanup",
     );
-    assert_link(&graph, 1, 0, "node 1 should link to node 0 after eviction");
+    assert_link(&graph, 1, 3, "node 1 should link to node 3 after eviction");
     assert_no_link(&graph, 2, 1, "deferred cleanup should remove node 2's stale edge");
 }
 
@@ -157,12 +157,17 @@ fn assert_link(graph: &Graph, src: usize, dst: usize, message: &str) {
 
 #[cfg(kani)]
 fn assert_no_link(graph: &Graph, src: usize, dst: usize, message: &str) {
-    let has_link = graph
-        .node(src)
-        .map(|n| n.neighbours().contains(&dst))
-        .unwrap_or(false);
-    kani::assert(!has_link, message);
+    match graph.node(src) {
+        Some(node) => kani::assert(!node.neighbours().contains(&dst), message),
+        None => kani::assert(false, "source node must exist"),
+    }
 }
+
+// Exercise assert_no_link directly for the acceptance controls: the valid
+// graph passes; retaining edge 2 -> 1 fails the edge assertion; deleting
+// node 2 fails the source-existence assertion. An earlier invariant failure
+// must not mask the helper's own obligation.
+// Required symbolic cover conditions must separately report SATISFIED.
 
 #[cfg(kani)]
 fn add_bidirectional_edge(graph: &mut Graph, origin: usize, target: usize) {

@@ -5,8 +5,9 @@
 //! example is a sequence-of-edges proof that mirrors a production
 //! `EdgeSet` module, with neutral names so the shape is the focus.
 //!
-//! This file is included for reference and is not compiled by `rustc`;
-//! it is run with the Verus toolchain via
+//! This is a schematic file-layout example: the submodules and some predicates
+//! are omitted. Supply them and the production refinement before verification;
+//! this file alone is not a runnable proof. The completed root runs via
 //! `prover-tools verus run --proof-file verus/my_proofs.rs`.
 //!
 //! Pairs with `skills/verus/SKILL.md` and
@@ -215,6 +216,7 @@ proof fn lemma_extract_from_unsorted_invariants(edges: Seq<EdgeSpec>)
 // - Proving reflexivity, antisymmetry, transitivity, strong connectedness
 // - Composing into total_ordering via reveal()
 // - Case-split proof structure matching the function's if-else chain
+// - Explicit ensures on every helper to export its fact to callers
 //
 // verus! {
 // use super::*;
@@ -230,3 +232,8 @@ proof fn lemma_extract_from_unsorted_invariants(edges: Seq<EdgeSpec>)
 //     lemma_edge_leq_strongly_connected();
 // }
 // } // verus!
+
+// The model's nat/int fields do not establish production width, overflow,
+// cast, or signed-division behaviour. A source import or matching struct name
+// identifies a target; it does not prove semantic correspondence. Challenge
+// the designated bridge by changing a production branch without the model.
