@@ -50,13 +50,15 @@ mod tests {
         // Production properties retain Proptest's failure persistence.
         //
         // Pin the settings an ambient Proptest environment could otherwise
-        // supply. These controls assert exact shrink results, so they must
-        // run in process, without a timeout or a shrink budget that
-        // `PROPTEST_FORK`, `PROPTEST_TIMEOUT`, `PROPTEST_MAX_SHRINK_TIME` or
+        // supply. These controls assert exact shrink results and must run
+        // every case, so they run in process, with a fixed positive case
+        // count, without a timeout or a shrink budget that `PROPTEST_FORK`,
+        // `PROPTEST_CASES`, `PROPTEST_TIMEOUT`, `PROPTEST_MAX_SHRINK_TIME` or
         // `PROPTEST_MAX_SHRINK_ITERS` could change.
         TestRunner::new_with_rng(
             Config {
                 failure_persistence: None,
+                cases: 256,
                 fork: false,
                 timeout: 0,
                 max_shrink_time: 0,
