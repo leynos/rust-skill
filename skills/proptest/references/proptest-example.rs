@@ -16,6 +16,14 @@ pub fn decode(bytes: [u8; 2]) -> u16 {
     u16::from_be_bytes(bytes)
 }
 
+/// Exercises the wire-word codec and the Proptest runner controls.
+///
+/// `wire_word_roundtrips` checks the round trip and
+/// `wire_bytes_follow_the_contract` checks the most significant byte contract
+/// independently of the codec. The sensitivity controls exercise Proptest's
+/// failure and shrinking semantics rather than the codec. The module tests the
+/// public `encode` and `decode` functions in the parent module and runs with
+/// `cargo test --offline --locked --manifest-path proptest-example/Cargo.toml`.
 #[cfg(test)]
 mod tests {
     use super::{decode, encode};
@@ -45,6 +53,9 @@ mod tests {
         assert_eq!(decode([0x12, 0x34]), 0x1234);
     }
 
+    // These controls exercise Proptest's failure and shrinking semantics;
+    // the codec itself is guarded by `wire_word_roundtrips`,
+    // `wire_bytes_follow_the_contract` and `wire_word_known_answer`.
     fn control_runner() -> TestRunner {
         // The deliberate failures below must not pollute regression files.
         // Production properties retain Proptest's failure persistence.

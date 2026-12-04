@@ -6,6 +6,11 @@
 //! must be adapted to it before running. Harnesses are gated behind
 //! `#[cfg(kani)]` and executed via `cargo kani`.
 //!
+//! The committed `kani-harness-example/` fixture compiles this file as an
+//! ordinary library and runs three controls for `assert_no_link` against a
+//! stand-in graph:
+//! `cargo test --manifest-path kani-harness-example/Cargo.toml`.
+//!
 //! Pairs with `skills/kani/SKILL.md` and
 //! `skills/kani/references/harness-examples.md`.
 
@@ -155,7 +160,7 @@ fn assert_link(graph: &Graph, src: usize, dst: usize, message: &str) {
     kani::assert(has_link, message);
 }
 
-#[cfg(kani)]
+#[cfg(any(kani, test))]
 fn assert_no_link(graph: &Graph, src: usize, dst: usize, message: &str) {
     match graph.node(src) {
         Some(node) => kani::assert(!node.neighbours().contains(&dst), message),
@@ -163,14 +168,119 @@ fn assert_no_link(graph: &Graph, src: usize, dst: usize, message: &str) {
     }
 }
 
-// Exercise assert_no_link directly for the acceptance controls: the valid
-// graph passes; retaining edge 2 -> 1 fails the edge assertion; deleting
-// node 2 fails the source-existence assertion. An earlier invariant failure
-// must not mask the helper's own obligation.
+// `assert_no_link` has committed ordinary-Rust controls in the
+// `kani-harness-example/` fixture: the valid graph passes; retaining edge
+// 2 -> 1 fails the edge assertion; a missing source node fails the
+// source-existence assertion. An earlier invariant failure must not mask the
+// helper's own obligation.
 // Required symbolic cover conditions must separately report SATISFIED.
 
 #[cfg(kani)]
 fn add_bidirectional_edge(graph: &mut Graph, origin: usize, target: usize) {
     add_edge_if_missing(graph, origin, target);
     add_edge_if_missing(graph, target, origin);
+}
+
+// ---------------------------------------------------------------------------
+// Committed ordinary-Rust controls for `assert_no_link`
+// ---------------------------------------------------------------------------
+//
+// The `kani-harness-example/` fixture compiles this file as an ordinary
+// library so `cargo test` can exercise the helper without the Kani
+// toolchain. The stand-in graph below mirrors only the surface the helper
+// uses; it is not a model of the production graph API.
+
+#[cfg(test)]
+mod kani {
+    //! Minimal stand-in for the `kani` crate used by the test build.
+
+    /// Fails the current test when `condition` is false.
+    pub fn assert(condition: bool, message: &str) {
+        assert!(condition, "{message}");
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Node {
+    neighbours: Vec<usize>,
+}
+
+#[cfg(test)]
+impl Node {
+    /// Returns the stand-in node's outgoing neighbours.
+    fn neighbours(&self) -> &[usize] {
+        &self.neighbours
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Graph {
+    nodes: Vec<Option<Node>>,
+}
+
+#[cfg(test)]
+impl Graph {
+    /// Returns the stand-in node at `index`, if the test graph has one.
+    fn node(&self, index: usize) -> Option<&Node> {
+        self.nodes.get(index).and_then(Option::as_ref)
+    }
+}
+
+/// Exercises the branch semantics of `assert_no_link`.
+///
+/// The three controls cover a valid graph, a retained stale edge and a
+/// missing source node. They run as ordinary Rust tests against the stand-in
+/// graph above; they are not Kani proofs.
+#[cfg(test)]
+mod tests {
+    use super::{assert_no_link, Graph, Node};
+
+    fn graph_with_edges(node_count: usize, edges: &[(usize, usize)]) -> Graph {
+        let mut graph = Graph {
+            nodes: (0..node_count).map(|_| Some(Node::default())).collect(),
+        };
+        for &(src, dst) in edges {
+            graph.nodes[src]
+                .as_mut()
+                .expect("test graph source node")
+                .neighbours
+                .push(dst);
+        }
+        graph
+    }
+
+    fn panic_message(result: std::thread::Result<()>) -> String {
+        let payload = result.expect_err("expected the helper's obligation to fail");
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+            .expect("panic payload should carry a string message")
+    }
+
+    #[test]
+    fn valid_graph_satisfies_the_no_link_obligation() {
+        let graph = graph_with_edges(2, &[(0, 1)]);
+        assert_no_link(&graph, 0, 2, "node 0 should have no edge to 2");
+    }
+
+    #[test]
+    fn retained_stale_edge_fails_the_edge_obligation() {
+        let graph = graph_with_edges(3, &[(2, 1)]);
+        let message = panic_message(std::panic::catch_unwind(|| {
+            assert_no_link(&graph, 2, 1, "stale edge 2 -> 1 must be removed");
+        }));
+        assert!(message.contains("stale edge 2 -> 1 must be removed"));
+    }
+
+    #[test]
+    fn missing_source_fails_the_existence_obligation() {
+        let graph = graph_with_edges(2, &[]);
+        let message = panic_message(std::panic::catch_unwind(|| {
+            assert_no_link(&graph, 9, 1, "node 9 should exist");
+        }));
+        assert!(message.contains("source node must exist"));
+    }
 }

@@ -130,6 +130,9 @@ The format is based on [Common Changelog](https://common-changelog.org).
 - Proptest references: retain independent oracle semantics, clarify ordinary
   panic shrinking, cover boundaries and histories, and replace the placeholder
   codec with a locked runnable example that tests property sensitivity.
+- `make test`: run the locked Kani and Proptest reference examples, adding
+  committed stand-in-graph controls for the Kani `assert_no_link` helper and
+  the Proptest codec's runner-sensitivity controls.
 
 - `make fmt` and `make check-fmt` run `mdtablefix` 0.6.1 or later directly with
   `--git --include-untracked --wrap --renumber --breaks --ellipsis --fences`,

@@ -102,7 +102,7 @@ fn assert_link(graph: &Graph, src: usize, dst: usize, msg: &str) {
     kani::assert(has, msg);
 }
 
-#[cfg(kani)]
+#[cfg(any(kani, test))]
 fn assert_no_link(graph: &Graph, src: usize, dst: usize, msg: &str) {
     match graph.node(src) {
         Some(node) => kani::assert(!node.neighbours().contains(&dst), msg),
@@ -110,6 +110,12 @@ fn assert_no_link(graph: &Graph, src: usize, dst: usize, msg: &str) {
     }
 }
 ```
+
+The `test` arm exists so the committed
+[`kani-harness-example/`](kani-harness-example/Cargo.toml) fixture can compile
+`assert_no_link` in an ordinary test build with a stand-in graph. Run it with
+`cargo test --manifest-path kani-harness-example/Cargo.toml`; `make test` also
+runs it through `make test-examples`.
 
 Bundle multi-step setup behind a helper too. `setup_eviction_test_graph` above
 hides the four-node, single-level construction so the harness body reads as the
@@ -122,13 +128,14 @@ reverse link; keep those identities consistent with the production API.
 
 ## Challenge the example's claim
 
-Exercise `assert_no_link` directly on the valid graph, then separately seed a
-stale edge and delete source node 2. The stale-edge case must fail the edge
-obligation; the missing-source case must fail the existence obligation. Test
-the helper directly so an earlier bidirectional check cannot mask which
-obligation failed. Checking only `!has_link` cannot distinguish successful
-cleanup from deleting the node. An unrelated panic or compilation failure is
-not evidence that the intended assertion detected either defect.
+Exercise `assert_no_link` directly on the valid graph, then separately retain a
+stale edge and remove the source node. The stale-edge case must fail the edge
+obligation; the missing-source case must fail the existence obligation. The
+committed `kani-harness-example/` fixture runs these three controls. Test the
+helper directly so an earlier bidirectional check cannot mask which obligation
+failed. Checking only `!has_link` cannot distinguish successful cleanup from
+deleting the node. An unrelated panic or compilation failure is not evidence
+that the intended assertion detected either defect.
 
 For symbolic paths, list required cover names and require `SATISFIED` for each.
 A contradictory-assumption control must fail that acceptance check even if the

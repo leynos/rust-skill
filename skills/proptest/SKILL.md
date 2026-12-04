@@ -219,7 +219,9 @@ runnable Rust source is in
 [`references/proptest-example.rs`](references/proptest-example.rs), with a
 [locked Cargo example](references/proptest-example/Cargo.toml). Its controls
 show that a mutually wrong codec survives round-trips, an independent byte
-contract rejects it, and an ordinary property-body panic fails and shrinks.
+contract rejects it, and an ordinary property-body panic fails and shrinks. The
+controls exercise Proptest's runner, failure and shrinking semantics; the codec
+itself is guarded by the round-trip, byte-contract and known-answer tests.
 
 ## Audit the strategy before the assertion
 

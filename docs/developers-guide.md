@@ -191,27 +191,36 @@ The focused run does not replace `make lint` and the full `make test` gate.
 
 ## Verification skill examples
 
-The Proptest reference includes a small executable codec and a locked Cargo
-project. From the repository root, fetch its dependencies once, then run the
-example offline with the same pinned nightly used for the compiler controls:
+The Kani and Proptest references include locked Cargo examples with committed
+tests. `make test` runs them through `make test-examples`, and they can be run
+directly from the repository root with the same pinned nightly used for the
+compiler controls:
 
 ```bash
-cargo +nightly-2026-08-27 fetch --locked \
-  --manifest-path skills/proptest/references/proptest-example/Cargo.toml
-cargo +nightly-2026-08-27 test --offline --locked \
+cargo +nightly-2026-08-27 test --locked \
+  --manifest-path skills/kani/references/kani-harness-example/Cargo.toml
+cargo +nightly-2026-08-27 test --locked \
   --manifest-path skills/proptest/references/proptest-example/Cargo.toml
 ```
 
-The six tests cover round-trips, the independently stated byte contract, a
-known-answer vector, a mutually wrong codec that survives round-trips, that
-codec's rejection by the byte contract, and an ordinary property-body panic
-that fails and shrinks. Intentional failures run inside isolated `TestRunner`
-instances and assert their diagnostic and reduced input; they do not count an
-unrelated failure as successful detection or write deliberate failures into
-regression files. Normal properties retain failure persistence.
+The Kani fixture compiles `kani-harness-example.rs` as an ordinary library with
+a stand-in graph and a minimal `kani::assert` shim. Its three controls cover
+the valid graph, a retained stale edge and a missing source node for
+`assert_no_link`. They check the helper's branch semantics; they are not Kani
+proofs and do not replace the pinned prover run.
 
-This focused example is separate from the four repository gates. The Kani and
-Verus references explicitly mark their domain-specific snippets as schematic:
-they need the surrounding production types, predicates, and pinned prover
-toolchains. Passing Markdown, manifest, or Proptest checks does not establish
-that those schematic proofs verify.
+The Proptest example's six tests cover round-trips, the independently stated
+byte contract, a known-answer vector, a mutually wrong codec that survives
+round-trips, that codec's rejection by the byte contract, and an ordinary
+property-body panic that fails and shrinks. Intentional failures run inside
+isolated `TestRunner` instances and assert their diagnostic and reduced input;
+they do not count an unrelated failure as successful detection or write
+deliberate failures into regression files. Normal properties retain failure
+persistence. The control tests exercise Proptest's runner and shrinking
+semantics; the round-trip, byte-contract and known-answer tests guard the codec.
+
+These examples are separate from the four top-level gate commands but are
+included in `make test`. The Kani and Verus references still mark their
+domain-specific harnesses as schematic: they need the surrounding production
+types, predicates and pinned prover toolchains. Passing Markdown, manifest or
+example checks does not establish that those schematic proofs verify.
