@@ -182,9 +182,11 @@ explain failure.
 
 These ordering and sequence snippets model mathematical values. Establish their
 relation to the executable comparator, conversions, and machine arithmetic
-before claiming runtime correctness. A change to the production comparator
-while the model remains unchanged must be detected by the designated refinement
-proof or runtime bridge test. Describe the latter as sampled evidence.
+before claiming runtime correctness. A runtime bridge test detects only the
+divergences its samples exercise, so describe it as sampled evidence; it can
+pass when a production comparator changes only for an unexercised input. Use
+the designated refinement proof, or a separate drift check, when broader
+detection is required.
 
 ## Cross-references
 

@@ -48,9 +48,19 @@ mod tests {
     fn control_runner() -> TestRunner {
         // The deliberate failures below must not pollute regression files.
         // Production properties retain Proptest's failure persistence.
+        //
+        // Pin the settings an ambient Proptest environment could otherwise
+        // supply. These controls assert exact shrink results, so they must
+        // run in process, without a timeout or a shrink budget that
+        // `PROPTEST_FORK`, `PROPTEST_TIMEOUT`, `PROPTEST_MAX_SHRINK_TIME` or
+        // `PROPTEST_MAX_SHRINK_ITERS` could change.
         TestRunner::new_with_rng(
             Config {
                 failure_persistence: None,
+                fork: false,
+                timeout: 0,
+                max_shrink_time: 0,
+                max_shrink_iters: 1_000,
                 ..Config::default()
             },
             TestRng::deterministic_rng(RngAlgorithm::ChaCha),

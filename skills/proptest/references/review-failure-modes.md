@@ -117,8 +117,10 @@ Read the workspace `[lints]` table first. Beyond that:
 - The normal `std` unwinding runner turns property-body panics into failures
   and can shrink them; prefer `prop_assert*` for diagnostics and fallible
   composition, not because ordinary assertions disable shrinking. Generator
-  failures and process aborts differ. Never turn a production panic into
-  success or rejection. See [`TestRunner::run`][runner].
+  failures and process aborts differ. Never turn an unexpected production panic
+  into success or rejection. A documented panic contract is different: a
+  property may catch the panic and pass only when it occurs as documented, and
+  must still fail when the call does not panic. See [`TestRunner::run`][runner].
 - `||` inside `prop_assert!` accepting two observed behaviours "permits
   the wrapper to drop the semantic space"; require the one correct form.
 - Test-support helpers that lock or set up propagate `TestCaseError`
