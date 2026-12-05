@@ -336,6 +336,14 @@ question reviewers ask first, whether a change needs a property test at all,
 and ships a review checklist and a sibling-module template drawn from the
 estate's review history.
 
+The skill ships a runnable, locked codec example at
+[`../skills/proptest/references/proptest-example.rs`](../skills/proptest/references/proptest-example.rs),
+with the offline run command in the
+[developers' guide](developers-guide.md#verification-skill-examples). Treat
+mutation testing as targeted evidence: use a relevant wrong behaviour to show
+that a property would notice that defect, rather than running a full campaign
+for every routine property.
+
 ### `rust-unit-testing` — unit-test shape and assertions
 
 Use this skill when ordinary Rust unit tests need clearer structure: `rstest`
@@ -356,6 +364,12 @@ Makefile targets that delegate to `prover-tools`, smoke and nightly CI,
 contract tests), the review checklist for vacuous harnesses, model drift,
 solver cliffs, and the `cfg(kani)` build, and guidance on bounding harnesses
 and running them under memory and time caps.
+
+Acceptance requires three conditions. The executed harness names must match the
+expected inventory. Each selected harness must verify successfully. Each named
+cover essential to the claim must report `SATISFIED`. Overall success does not
+imply cover satisfaction. Unwinding failures, unsupported checks, interrupted
+runs, and missing targets are incomplete evidence, not passes.
 
 For screen readers: The following sequence diagram shows an exploratory Kani
 run of one harness. The reviewer's command starts inside a `systemd-run` cgroup
@@ -423,10 +437,18 @@ _Figure 5: Choosing Kani bounds by measured, one-step increments._
 Use this skill when the property must hold for unbounded inputs, when the
 bounded loop in Kani times out, or when the proof composes several lemmas. The
 skill covers `spec`/`proof`/`exec` mode discipline, trigger heuristics for the
-underlying Z3 solver, the `broadcast use` pattern for sequence axioms, and the
-layout of a proof project that mirrors a production module, including the
-refinement lemma that binds an idealized spec to the runtime structure. Its
-references carry the on-ramp and review checklist.
+underlying Z3 solver, the `broadcast use` pattern for sequence axioms, and both
+project layouts: a standalone proof directory at the repository root, or
+Cargo-based verification of an opted-in crate through the pinned runner and
+toolchain. A separate model is bound to runtime code by refinement, not by
+resemblance, mirroring, or importing; an import or source witness establishes
+provenance, not semantic equivalence, and bridge tests are sampled evidence.
+Its references carry the on-ramp and review checklist.
+
+Acceptance uses the pinned version's `--no-cheating` mode where supported, runs
+the complete intended proof set, and records the actual results and trusted
+dependencies. Partial runs and skipped proofs do not satisfy acceptance, and an
+existing standalone proof needs no migration.
 
 The survey these checklists come from is
 [`docs/verification-review-failure-modes.md`](verification-review-failure-modes.md).

@@ -7,7 +7,7 @@ MDTABLEFIX ?= mdtablefix
 MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
-.PHONY: fmt check-fmt typecheck markdownlint nixie lint skill-frontmatter-lint skill-metadata-lint skill-manifest-validate skill-manifest-check test test-polonius
+.PHONY: fmt check-fmt typecheck markdownlint nixie lint skill-frontmatter-lint skill-metadata-lint skill-manifest-validate skill-manifest-check test test-polonius test-examples
 
 # The skill manifest contract. SKILL_DIRS defaults to every shipped skill and
 # can be overridden to check one skill or a test fixture, for example
@@ -91,8 +91,20 @@ skill-manifest-validate:
 
 skill-manifest-check: skill-frontmatter-lint skill-metadata-lint skill-manifest-validate
 
-test: test-polonius
+# The reference examples are locked Cargo projects with committed controls.
+# `make test` runs them so those controls guard the reference code.
+EXAMPLE_MANIFESTS = \
+	skills/kani/references/kani-harness-example/Cargo.toml \
+	skills/proptest/references/proptest-example/Cargo.toml
+
+test: test-polonius test-examples
 	$(UV_DEV) pytest
 
 test-polonius:
 	python3 tests/polonius_compile_matrix.py
+
+test-examples:
+	@set -e; for manifest in $(EXAMPLE_MANIFESTS); do \
+		echo "cargo test $$manifest"; \
+		cargo +nightly-2026-08-27 test --locked --manifest-path "$$manifest"; \
+	done

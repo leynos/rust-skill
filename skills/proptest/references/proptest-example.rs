@@ -1,136 +1,128 @@
-//! Proptest file-layout reference.
+//! Runnable property and sensitivity examples for a two-octet wire word.
 //!
-//! Demonstrates the everyday shape of a proptest module: imports,
-//! a `prop_compose!` strategy, a `proptest!` block with a round-trip
-//! property, a configuration override, and a promoted regression
-//! test. Included for reference only; the file is not compiled by
-//! `rustc`.
+//! The contract puts the most significant eight bits in the first octet.
+//! The byte properties derive from that contract independently of the codec.
 //!
-//! Pairs with `skills/proptest/SKILL.md` and
-//! `skills/proptest/references/strategy-examples.md`.
+//! From this directory, after fetching the locked dependencies, run:
+//! cargo test --offline --locked --manifest-path proptest-example/Cargo.toml
+//!
+//! Pairs with skills/proptest/SKILL.md and strategy-examples.md.
 
-// ---------------------------------------------------------------------------
-// Cargo.toml: dev-dependency layout
-// ---------------------------------------------------------------------------
-//
-// [dev-dependencies]
-// proptest = "1"
-// # Optional: derive the default Arbitrary on user types.
-// proptest-derive = "0.5"
-
-// ---------------------------------------------------------------------------
-// Module placement: a tests submodule co-located with production code
-// ---------------------------------------------------------------------------
-//
-// In src/order.rs:
-//
-// #[cfg(test)]
-// mod proptests {
-//     use super::*;
-//     // ... contents of this file ...
-// }
-//
-// Regression files land in `proptest-regressions/order.txt` (the
-// SourceParallel default) and must be committed alongside the test.
-
-// ---------------------------------------------------------------------------
-// Imports and types under test
-// ---------------------------------------------------------------------------
-
-use proptest::prelude::*;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Order {
-    pub id: u64,
-    pub item: String,
-    pub qty: u32,
+pub fn encode(word: u16) -> [u8; 2] {
+    word.to_be_bytes()
 }
 
-pub fn encode(order: &Order) -> Vec<u8> { /* production code */ Vec::new() }
-
-pub fn decode(bytes: &[u8]) -> Result<Order, DecodeError> {
-    /* production code */
-    Err(DecodeError)
+pub fn decode(bytes: [u8; 2]) -> u16 {
+    u16::from_be_bytes(bytes)
 }
 
-#[derive(Debug)]
-pub struct DecodeError;
+/// Exercises the wire-word codec and the Proptest runner controls.
+///
+/// `wire_word_roundtrips` checks the round trip and
+/// `wire_bytes_follow_the_contract` checks the most significant byte contract
+/// independently of the codec. The sensitivity controls exercise Proptest's
+/// failure and shrinking semantics rather than the codec. The module tests the
+/// public `encode` and `decode` functions in the parent module and runs with
+/// `cargo test --offline --locked --manifest-path proptest-example/Cargo.toml`.
+#[cfg(test)]
+mod tests {
+    use super::{decode, encode};
+    use proptest::prelude::*;
+    use proptest::test_runner::{
+        Config, RngAlgorithm, TestError, TestRng, TestRunner,
+    };
+    use std::cell::Cell;
 
-// ---------------------------------------------------------------------------
-// Strategy: a total generator for the type under test
-// ---------------------------------------------------------------------------
-//
-// Every drawn value is a valid Order. There is no prop_filter or
-// prop_assume! anywhere; the strategy is the source of validity.
+    proptest! {
+        #[test]
+        fn wire_word_roundtrips(word in any::<u16>()) {
+            prop_assert_eq!(decode(encode(word)), word);
+        }
 
-prop_compose! {
-    fn small_order()(
-        id in 1u64..1_000_000,
-        item in "[a-z]{3,8}",
-        qty in 1u32..1_000,
-    ) -> Order {
-        Order { id, item, qty }
+        #[test]
+        fn wire_bytes_follow_the_contract(word in any::<u16>()) {
+            let bytes = encode(word);
+            prop_assert_eq!(u16::from(bytes[0]), word / 256);
+            prop_assert_eq!(u16::from(bytes[1]), word % 256);
+        }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Property: round-trip the codec
-// ---------------------------------------------------------------------------
-
-proptest! {
-    // Tighter envelope for nightly: 10x more cases, fork+timeout so a
-    // pathological input cannot hang the whole suite.
-    #![proptest_config(ProptestConfig {
-        cases: 256,
-        fork: true,
-        timeout: 1_000,
-        ..ProptestConfig::default()
-    })]
 
     #[test]
-    fn order_codec_roundtrips(order in small_order()) {
-        let bytes = encode(&order);
-        let decoded = decode(&bytes).expect("our own encoder round-trips");
-        prop_assert_eq!(decoded, order);
+    fn wire_word_known_answer() {
+        assert_eq!(encode(0x1234), [0x12, 0x34]);
+        assert_eq!(decode([0x12, 0x34]), 0x1234);
+    }
+
+    // These controls exercise Proptest's failure and shrinking semantics;
+    // the codec itself is guarded by `wire_word_roundtrips`,
+    // `wire_bytes_follow_the_contract` and `wire_word_known_answer`.
+    fn control_runner() -> TestRunner {
+        // The deliberate failures below must not pollute regression files.
+        // Production properties retain Proptest's failure persistence.
+        //
+        // Pin the settings an ambient Proptest environment could otherwise
+        // supply. These controls assert exact shrink results and must run
+        // every case, so they run in process, with a fixed positive case
+        // count, without a timeout or a shrink budget that `PROPTEST_FORK`,
+        // `PROPTEST_CASES`, `PROPTEST_TIMEOUT`, `PROPTEST_MAX_SHRINK_TIME` or
+        // `PROPTEST_MAX_SHRINK_ITERS` could change.
+        TestRunner::new_with_rng(
+            Config {
+                failure_persistence: None,
+                cases: 256,
+                fork: false,
+                timeout: 0,
+                max_shrink_time: 0,
+                max_shrink_iters: 1_000,
+                ..Config::default()
+            },
+            TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+        )
+    }
+
+    #[test]
+    fn wrong_endian_pair_survives_roundtrips() {
+        let result = control_runner().run(&any::<u16>(), |word| {
+            let bytes = word.to_le_bytes();
+            prop_assert_eq!(u16::from_le_bytes(bytes), word);
+            Ok(())
+        });
+        assert!(result.is_ok(), "the mutually wrong pair still round-trips");
+    }
+
+    #[test]
+    fn byte_contract_rejects_wrong_endian_pair() {
+        let result = control_runner().run(&(1u16..=255), |word| {
+            let bytes = word.to_le_bytes();
+            prop_assert_eq!(u16::from(bytes[0]), word / 256, "wire byte 0");
+            Ok(())
+        });
+        match result {
+            Err(TestError::Fail(reason, word)) => {
+                assert!(reason.to_string().contains("wire byte 0"));
+                assert_eq!(word, 1, "the intended byte property fails and shrinks");
+            }
+            other => panic!("expected the intended byte-property failure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn property_body_panic_fails_and_shrinks() {
+        let first = Cell::new(None);
+        let result = control_runner().run(&(5u32..100), |value| {
+            if first.get().is_none() {
+                first.set(Some(value));
+            }
+            assert!(value < 5, "deliberate property-body panic");
+            Ok(())
+        });
+        match result {
+            Err(TestError::Fail(reason, value)) => {
+                assert!(reason.to_string().contains("deliberate property-body panic"));
+                assert_eq!(value, 5, "ordinary property-body panics can shrink");
+                assert!(first.get().is_some_and(|initial| initial > value));
+            }
+            other => panic!("expected the intended property-body panic, got {other:?}"),
+        }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Regression: a once-shrunk failure promoted to a named unit test
-// ---------------------------------------------------------------------------
-//
-// When proptest finds a counter-example, it writes the seed to
-// `proptest-regressions/order.txt`. The seed file is the backstop;
-// the named test below is the system of record. The shrunk value
-// is pinned and the bug is documented in the comment.
-
-#[test]
-fn regression_qty_999_truncates_item() {
-    // Reported by proptest 2026-05-27. The encoder previously
-    // truncated `item` to 7 bytes when `qty == 999`, dropping the
-    // last character. See PR #42.
-    let order = Order { id: 1, item: "abcdefgh".into(), qty: 999 };
-    let bytes = encode(&order);
-    let decoded = decode(&bytes).expect("decoder accepts our output");
-    assert_eq!(decoded, order);
-}
-
-// ---------------------------------------------------------------------------
-// Anti-pattern (kept for contrast, not for use)
-// ---------------------------------------------------------------------------
-//
-// Do not write this. The .unwrap() bypasses shrinking, the filter
-// burns the rejection budget, and the property only checks that
-// the code does not panic.
-//
-// proptest! {
-//     #[test]
-//     fn order_codec_doesnt_panic(
-//         id in any::<u64>().prop_filter("nonzero", |id| *id != 0),
-//         item in "[a-z]*",
-//         qty in any::<u32>(),
-//     ) {
-//         let bytes = encode(&Order { id, item, qty });
-//         let _ = decode(&bytes).unwrap();
-//     }
-// }

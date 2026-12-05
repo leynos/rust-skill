@@ -29,13 +29,15 @@ counts). Use this as a pre-submission checklist.
   it may select the wrong assertion or none at all; with an `assume(false)`
   fallback the harness becomes vacuous.
 - **Missing `kani::cover!`.** Every branch the harness claims to reach
-  needs a `cover!`; a harness that never reaches the interesting branch is
-  green and worthless. `theoremc` enforces a non-empty witness list at schema
-  level for this reason.
+  needs a cover witness. Require `SATISFIED` for each named cover essential to
+  the claim; an overall successful run can have unsatisfied covers. A witness
+  establishes reachability, not completeness of the admitted domain.
 - **Assertions that cannot fail.** Bounds-checking a type that cannot
   violate the bound gives false assurance; exercise a data-dependent branch.
-- **Inclusion without exclusion.** "Every output traces to an input" is
-  not "no output lacks an input"; prove both directions.
+- **Soundness without completeness.** Every emitted result must correspond
+  to an eligible input, and every eligible input must contribute its required
+  result. Check multiplicity and order where required. Challenge these with
+  invented-output and dropped-input mutants separately.
 - **Claims wider than the inputs.** A harness documented as covering all
   levels with `level` hardcoded to `0` overstates coverage.
 - **Proving misuse harmless.** If a proof only shows an invalid argument
@@ -48,7 +50,8 @@ counts). Use this as a pre-submission checklist.
   `KaniCommitUpdate` layer for this reason.
 - One driver for proptest and Kani under `#[cfg(any(test, kani))]`, so
   a signature change cannot desynchronize them.
-- Harness-side invariant checks call the production invariant helper.
+- Shared production invariant helpers can share a defect. Review the predicate
+  against the requirement and challenge it with a meaningful wrong state.
 - Kani-only helpers assume the same preconditions production enforces;
   a missing node must not silently become an empty state.
 - Compressed proof-seam views must preserve exact production equality
@@ -58,6 +61,11 @@ counts). Use this as a pre-submission checklist.
 - When a parallel Kani-only reimplementation is the right call (to avoid
   collection drop-path unwinding), record the state-explosion evidence so
   "reduce duplication" can be declined with numbers.
+- A bounded `cfg(kani)` collection is an abstraction. State the relation to
+  production capacity failures, duplicates, equality, and observable order.
+  Matching method names or importing source is not an equivalence argument.
+  Prove refinement where feasible; otherwise limit the claim and retain
+  differential tests through the real adapter and configuration.
 
 ## Solver cliffs
 
@@ -68,7 +76,9 @@ counts). Use this as a pre-submission checklist.
 - Extract a generic kernel and prove it over a minimal symbolic type
   (`u8`) with a thin adapter harness for the production wrapper; this turned a
   proof that exhausted 8 GiB at N=3 into 7.6 s.
-- Nested loops need N² unwind, not N. Recompute after any refactor.
+- Unwinding bounds apply per loop; nested loops multiply work rather than
+  automatically requiring an N² bound. Recompute after traversal changes and
+  use unwinding assertions to check the bound, including lowered/library loops.
 - Unwind bounds also apply to library loops; a symbolic input that reaches
   `run_utf8_validation` or `Vec` growth under a generous bound can exhaust tens
   of gigabytes. Widen symbolic inputs one byte at a time with recorded peak
@@ -133,8 +143,44 @@ unless you check them yourself:
 
 - `kani::assert(cond, "msg")` for the property; `assert_eq!`/`assert_ne!`
   where both values should appear in the counter-example.
-- No `.expect()`/`.unwrap()` in setup; a panicking setup path defeats the
-  harness rather than failing the obligation.
+- Handle symbolic setup failures explicitly. A setup panic fails a check but
+  does not demonstrate that the intended production obligation was reached.
 - Validate indices in helpers defensively; an unguarded index panic masks
   the intended verification.
 - Prefer `const` assertions or `kani::assume` over runtime early returns.
+
+## Accept the intended checks
+
+Compare the executed harness set with the inventory. Require each essential
+cover to be `SATISFIED`; `UNSATISFIABLE`, `UNREACHABLE`, and `UNDETERMINED`
+covers leave that evidence incomplete. Unreachable internal error assertions
+can be expected and need not be rejected indiscriminately. Keep unwinding,
+assertion, overflow, and other required checks enabled. Preserve unsupported,
+interrupted, and skipped outcomes, and reject stale reports. Use the pinned
+version's output interface rather than assuming experimental JSON is available.
+
+For `stub_verified`, include successful verification of the corresponding
+`proof_for_contract` in the accepted configuration. An existing harness is not
+enough. Ordinary stubs remain useful but their assumptions and conservative
+behaviour must justify the conditional claim.
+
+## Case lessons and tool semantics
+
+The [Notional rule error][notional] and [AWS C Common harness study][aws] show
+why the actual assertion, operation, and domain need review: a vacuous rule or
+wrong operation can survive a green run. These lessons motivate the negative
+controls above; they do not establish defects in a consuming repository.
+
+Kani's [`any` documentation][any] describes valid values through `Arbitrary`,
+not every bit pattern. Its [UB limitations][ub] exclude complete lifetime,
+aliasing, and concurrency guarantees. Check those obligations separately. The
+[result statuses][results], [unwinding guide][unwinding], and
+[contract documentation][contracts] define the tool outcomes used here.
+
+[notional]: https://www.certora.com/blog/post-mortem-analysis-of-the-notional-finance-vulnerability
+[aws]: https://arxiv.org/html/2107.00723v1
+[any]: https://model-checking.github.io/kani/crates/doc/kani/fn.any.html
+[ub]: https://model-checking.github.io/kani/undefined-behaviour.html
+[results]: https://model-checking.github.io/kani/verification-results.html
+[unwinding]: https://model-checking.github.io/kani/tutorial-loop-unwinding.html
+[contracts]: https://model-checking.github.io/kani/reference/experimental/contracts.html

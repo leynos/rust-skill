@@ -38,6 +38,12 @@ toolchain Verus reports from `verus --version`, installs it through `rustup`
 only if the probe fails, and streams the proof output with Verus's exit code
 preserved. Forward flags such as `--rlimit` with repeatable `--extra-arg`.
 
+Where the pin supports it, use `--no-cheating` for acceptance and audit
+explicit trusted boundaries. Check the pinned binary's help and source before
+choosing flags or annotations; do not copy newer interfaces into an older pin.
+Include the full intended proof set, and record actual results. A partial
+development run or `FORMAL-SKIP` does not satisfy an acceptance claim.
+
 Do not reintroduce a shell wrapper. The retired scripts drew findings for every
 one of: no checksum, `$?` captured after a negated `!` compound (always 0, so
 the gate never failed), only the last proof file's status propagated, `trap`
@@ -102,20 +108,26 @@ project/
     └── my_proofs_extract.rs
 ```
 
-Verus compiles its own files; production modules cannot be `use`d. Two bridges
-exist and both need maintenance:
+This is the standalone-proof convention, not a universal Verus limitation.
+Current [Cargo integration][cargo] supports opted-in executable crates. Prefer
+direct verification of supported production logic where the pinned toolchain
+and repository runner support it; retaining standalone files does not require a
+migration.
 
-- **Spec mirror.** Re-declare the production struct as a `spec` type and
-  keep it in sync by review. Document, on each spec item, which runtime type
-  and function it models; spec items are public API.
-- **`#[path]` import.** Pull a production type in directly. Then add a
-  CI check (a script or test) asserting that the path and the referenced type
-  still exist, because nothing else will notice a rename.
+For a separate model, document which runtime types and operations it describes,
+state the abstraction relation, and establish refinement of the actual
+transition. A proof over `Seq<nat>` does not establish a `BTreeMap`
+implementation without that argument. A `#[path]` import, source witness, or
+existence/hash check helps identify the artefact and detect drift, but supplies
+no semantic equivalence proof. Run focused bridge tests through the public
+wrapper, conversions, and production build where needed; report their sampled
+scope separately from the model proof.
 
-Either way, a proof over an idealized structure (`Seq<nat>`) says nothing about
-a differently shaped runtime structure (`BTreeMap`) until an explicit
-refinement lemma connects them. Reviewers look for the bridge, not just the
-lemma.
+Unverified callers must establish API preconditions through runtime checks or
+encapsulation. Use the pinned API-safety check where available, after checking
+that version's spelling; current guide and source spellings can differ.
+
+[cargo]: https://verus-lang.github.io/verus/guide/cargo_verus.html
 
 ## 5. Lint and documentation policy
 
@@ -139,3 +151,10 @@ asserting the exact `prover-tools verus run --proof-file ...` invocation with a
 recording fake executable rather than `echo`. Tests exercise the seam by passing
 `PROVER_TOOLS_CONTRACT_TEST=1 PROVER_TOOLS=<fake>` as `make` command-line
 arguments; exported environment values do not unlock it.
+
+Invocation tests do not establish proof adequacy. For important claims, run a
+small semantic control: reject an untrusted admission, establish an admissible
+precondition witness without assuming it, and challenge a production/model
+bridge with a relevant divergence. A deliberately wrong result must fail the
+intended obligation, not merely cause a setup error or timeout. Keep required
+targets and trusted dependencies visible in the existing proof inventory.

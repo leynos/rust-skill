@@ -48,6 +48,12 @@ The same shape generalizes to:
 - `sort(sort(xs)) == sort(xs)` for idempotence,
 - `len(map(f, xs)) == len(xs)` for length preservation.
 
+These relations each express a limited claim. Mutually wrong codecs can round
+trip, and a constant normalizer is idempotent. Where format or normalization
+semantics matter, add an independent standards vector, interoperability check,
+or complete semantic oracle. The companion Rust example includes a codec whose
+shared endian mistake survives round trips but fails independent byte checks.
+
 ## The filtering trap: before and after
 
 Filtering invalid inputs out hurts both runtime (rejection budget) and
@@ -81,6 +87,11 @@ proptest! {
     }
 }
 ```
+
+Both `even_is_even` tests check the generator, not a production operation. They
+illustrate strategy construction only. A product property must call the
+operation and assert its relevant behaviour; making the input satisfy a fact
+does not show that production preserves it.
 
 The same recipe fixes "a less than b":
 
@@ -122,8 +133,9 @@ proptest! {
 ```
 
 The reference must be structurally different from the production code. A
-reference that quietly calls the production function proves only that
-copy-paste works.
+reference that quietly calls the production function proves only that both
+sides return the same value. Define intended boundary semantics independently;
+copying the same clamping or normalization can copy the bug.
 
 ## Field-dependent strategies with `test-strategy`
 
@@ -157,6 +169,11 @@ fn window_never_overflows(input: WindowedRange) {
     let _end = input.start.checked_add(input.width).expect("no overflow");
 }
 ```
+
+This is another generator self-check: construction already bounds the sum. For
+a public window API, separately exercise its actual operation and its specified
+rejection of overflowing requests. Do not remove those requests from the public
+input domain merely because valid internal states are constructive.
 
 ## State-machine sketch
 
@@ -225,11 +242,39 @@ test, and shrinks any divergence to the smallest failing trace. State-machine
 tests pay back the investment on collections, caches, allocators, and protocol
 clients where the bug needs a particular history to surface.
 
+## Target histories and runtime boundaries
+
+Choose histories from the contract: duplicate messages, retries, reset/restore,
+close/reopen, and repeated finalization can expose defects that a one-step
+invariant misses. Include invalid public operations and check their specified
+errors; a model guard that skips them supplies no rejection evidence.
+
+For a streaming API, generate partitions of the same input and compare each run
+with a trusted one-shot implementation or normative vectors. Include empty and
+rate/block-boundary chunks where allowed, repeated output requests, and
+finalization. The [libcrux advisory][libcrux] describes an incremental SHAKE
+output-block loss at such a boundary; proving an algorithm does not establish
+every wrapper history.
+
+Control or record relevant randomness without replacing the production
+behaviour being tested. A seeded fixture can make shrinking reproducible;
+substituting `BTreeMap` for a production `HashMap` can remove an ordering bug.
+If a simpler model is necessary, retain tests of the real configuration too.
+
+The [HACL* maintainer account][hacl] describes corrections to mathematical
+specifications. Use independent requirements to review the oracle rather than
+accepting agreement between implementation and a copied model as sufficient.
+
+[libcrux]: https://rustsec.org/advisories/RUSTSEC-2026-0074.html
+[hacl]: https://pereq.eu/blog/strengths-and-limitations/
+
 ## Cross-references
 
 - [`SKILL.md`](../SKILL.md) for the working stance, anti-patterns,
   and configuration knobs.
 - [`installation-note.md`](installation-note.md) for the dependency
   matrix and environment variables.
-- [`proptest-example.rs`](proptest-example.rs) for a self-contained
-  Rust source illustrating the file layout.
+- [`proptest-example.rs`](proptest-example.rs) for a runnable wire-word codec
+  with independent byte properties and intentional-failure controls. Its
+  [Cargo project](proptest-example/Cargo.toml) pins the dependencies; run the
+  command in the source header after fetching them once.
