@@ -365,10 +365,11 @@ contract tests), the review checklist for vacuous harnesses, model drift,
 solver cliffs, and the `cfg(kani)` build, and guidance on bounding harnesses
 and running them under memory and time caps.
 
-Acceptance requires the selected harness inventory and every named cover
-essential to the claim: each must report `SATISFIED`. Unwinding failures,
-unsupported checks, interrupted runs, and missing targets are incomplete
-evidence, not passes.
+Acceptance requires three conditions. The executed harness names must match the
+expected inventory. Each selected harness must verify successfully. Each named
+cover essential to the claim must report `SATISFIED`. Overall success does not
+imply cover satisfaction. Unwinding failures, unsupported checks, interrupted
+runs, and missing targets are incomplete evidence, not passes.
 
 For screen readers: The following sequence diagram shows an exploratory Kani
 run of one harness. The reviewer's command starts inside a `systemd-run` cgroup
