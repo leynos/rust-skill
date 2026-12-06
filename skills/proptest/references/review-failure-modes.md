@@ -70,6 +70,8 @@ enumerability for a space that is not exhaustively run each time.
   selected `exit_pos`").
 - Facts the fixture guarantees by construction (cycle closure, length
   relationship).
+- Mutually wrong codecs can round trip, and a constant normalizer can be
+  idempotent. Use independent format or semantic expectations where needed.
 - `max_degree >= avg_degree`.
 - Properties encoding current behaviour rather than the intended
   invariant (a SHA validator that accepted prefixes, and a property that
@@ -112,6 +114,13 @@ The `.unwrap()` versus `.expect()` policy differs per repository:
 
 Read the workspace `[lints]` table first. Beyond that:
 
+- The normal `std` unwinding runner turns property-body panics into failures
+  and can shrink them; prefer `prop_assert*` for diagnostics and fallible
+  composition, not because ordinary assertions disable shrinking. Generator
+  failures and process aborts differ. Never turn an unexpected production panic
+  into success or rejection. A documented panic contract is different: a
+  property may catch the panic and pass only when it occurs as documented, and
+  must still fail when the call does not panic. See [`TestRunner::run`][runner].
 - `||` inside `prop_assert!` accepting two observed behaviours "permits
   the wrapper to drop the semantic space"; require the one correct form.
 - Test-support helpers that lock or set up propagate `TestCaseError`
@@ -137,7 +146,10 @@ Read the workspace `[lints]` table first. Beyond that:
   separate watchdog.
 - `HashMap`'s `RandomState` is outside proptest's seed: "shrinking
   silently discards valid candidates and committed regression seeds are
-  decorative". Use a seeded or ordered map for anything the property observes.
+  decorative" was a review warning about nondeterminism. Control or record
+  relevant randomness while preserving production semantics; replacing a map
+  with an ordered collection can remove the defect being sought. Retain real
+  configuration coverage when a model substitutes a collection.
 - `ProptestConfig::default()` is not deterministic; do not say it is.
   When standardizing a fixed seed, keep `PROPTEST_RNG_SEED` overridable.
 - Properties that mutate the process environment take the environment
@@ -148,6 +160,11 @@ Read the workspace `[lints]` table first. Beyond that:
   portable invariant.
 - Thread config newtypes (`TestCases`, `ShrinkIterations`) through helpers
   rather than unwrapping to raw integers, and validate them consistently.
+
+Record effective settings and actual targets/results for material assurance
+claims. A skipped, aborted, or interrupted run did not complete the requested
+exploration. Check a deliberately wrong implementation fails the intended
+property; unrelated setup errors and timeouts are inconclusive.
 
 ## 7. Regression files (6)
 
@@ -179,3 +196,5 @@ Read the workspace `[lints]` table first. Beyond that:
   as production code (cognitive complexity ≤ 9, args ≤ 4, nesting ≤ 4).
 - Property tests reference the same named constants as production, not
   re-typed literals.
+
+[runner]: https://docs.rs/proptest/latest/proptest/test_runner/struct.TestRunner.html#method.run

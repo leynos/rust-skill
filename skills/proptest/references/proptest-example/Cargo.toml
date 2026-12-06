@@ -1,0 +1,11 @@
+[package]
+name = "proptest-skill-example"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../proptest-example.rs"
+
+[dev-dependencies]
+proptest = "=1.11.0"

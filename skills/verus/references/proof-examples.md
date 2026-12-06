@@ -137,12 +137,14 @@ pub open spec fn edge_leq(a: EdgeSpec, b: EdgeSpec) -> bool {
     else { a.sequence <= b.sequence }
 }
 
-proof fn lemma_edge_leq_reflexive() {
+proof fn lemma_edge_leq_reflexive()
+    ensures forall|a: EdgeSpec| edge_leq(a, a),
+{
     assert forall|a: EdgeSpec| edge_leq(a, a) by { /* trivial */ }
 }
 
 // ... antisymmetric, transitive, strongly_connected lemmas follow the
-// same case-split shape as the comparator chain above.
+// same case-split shape and export their property through `ensures`.
 
 proof fn lemma_edge_leq_total_ordering()
     ensures total_ordering(|a: EdgeSpec, b: EdgeSpec| edge_leq(a, b)),
@@ -161,6 +163,30 @@ Once `lemma_edge_leq_total_ordering` is in scope, downstream proofs can invoke
 `edges.lemma_sort_by_ensures(...)` to obtain a sorted-multiset guarantee for
 `edges.sort_by(edge_leq)` without re-deriving the comparator properties at each
 call site.
+
+The `ensures` clause exports each helper's fact. An internal assertion alone
+does not advertise it to callers; a caller might independently infer the fact,
+but that would not demonstrate modular composition. A single `assert` can be a
+complete proof when the solver establishes it. See the
+[Verus contract semantics](https://verus-lang.github.io/verus/guide/requires_ensures.html).
+
+## Non-vacuity and the executable boundary
+
+For each important precondition `P`, establish `P(w)` for a concrete or
+constructed witness without assuming `P(w)` in the witness lemma. Include
+relevant empty, boundary, and error-result cases. If `P` becomes contradictory,
+the witness obligation must fail even if a lemma requiring `P` still verifies.
+A witness shows nonemptiness, not that every real input is admitted. Failure to
+prove `false` is not a satisfiability proof: timeout or incompleteness can also
+explain failure.
+
+These ordering and sequence snippets model mathematical values. Establish their
+relation to the executable comparator, conversions, and machine arithmetic
+before claiming runtime correctness. A runtime bridge test detects only the
+divergences its samples exercise, so describe it as sampled evidence; it can
+pass when a production comparator changes only for an unexercised input. Use
+the designated refinement proof, or a separate drift check, when broader
+detection is required.
 
 ## Cross-references
 

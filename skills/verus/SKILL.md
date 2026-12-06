@@ -31,6 +31,15 @@ after there is something small and stable enough to prove". Proofs that depend
 on collection internals or bit-level mixing become expensive quickly; pick
 semantic seams.
 
+## State the claim
+
+Name the intended behaviour, executable entry point, and admitted inputs and
+states. Establish preconditions through verified callers, runtime checks, or
+explicit conditional scope. Record the revision, tool configuration, selected
+proofs, trusted dependencies, and actual outcomes in an existing proof comment
+or PR description. Strengthening `requires`, weakening `ensures`, or changing
+executable semantics changes the claim; justify it from requirements.
+
 ## Installation and runs
 
 Use [`rust-prover-tools`](https://github.com/leynos/rust-prover-tools) as the
@@ -57,6 +66,13 @@ swallowed exit codes, flag passthrough breakage). See
 rationale and [`references/project-on-ramp.md`](references/project-on-ramp.md)
 for the pin files, Makefile targets, layout, and contract tests reviewers
 expect.
+
+For acceptance, use the pinned version's `--no-cheating` mode where supported,
+with the complete intended proof set. Inventory trusted code and its transitive
+dependencies; the mode permits explicitly trusted assumptions. Audit new trust
+annotations and weakened checks. Targeted development runs are not full
+acceptance. See the reference's trust and non-vacuity checks before claiming a
+proof complete; do not assume a flag exists on an older pin.
 
 ## Core concepts
 
@@ -116,11 +132,11 @@ proof fn lemma_edge_leq_total_ordering()
 }
 ```
 
-Each property has its own small lemma. The top-level lemma composes them after
-`reveal`ing the opaque `total_ordering` definition. A lemma that ensures a
-compound property by asserting that same property in one bare `assert` will not
-verify and reads as an admitted claim; reviewers ask for exactly this
-decomposition.
+Each helper exports its property through `ensures`. The top-level lemma
+composes those contracts after `reveal`ing the opaque `total_ordering`
+definition. A bare `assert` is also a checked obligation and can be sufficient;
+decompose when it improves explanation or solver performance. An assertion
+inside a helper does not export a postcondition to its caller.
 
 ### Inductive proofs over sequences
 
@@ -151,14 +167,16 @@ inductive extraction skeleton), see
   `assert(F) by { lemma_helper(...) }` to contain them.
 - **Missing or auto-mismatched triggers** cause "obvious" proofs to
   fail. See the trigger section below.
-- **`assume` left in a proof** is a soundness hole. A stray
-  `assume(false)` proves anything. Use `assume` only as a temporary
-  placeholder; eliminate it before declaring the proof complete.
+- **Unreviewed trust.** `assume(false)` proves anything. Remove temporary
+  admissions before acceptance; confine necessary assumptions and external
+  contracts to narrow, documented trusted boundaries. Check `admit`, external
+  bodies/specifications, termination assumptions, and trusted annotations too.
 - **A lemma that restates its definition.**
   `spec_p(x) <==> definition_of(spec_p)` proves nothing; assert something
   beyond the spec function's own body.
-- **Axioms that stop at the leaf.** A trust-boundary axiom used by a
-  helper lemma must appear in the `requires` of every wrapper lemma.
+- **Hidden dependencies.** Discharge or propagate a callee's preconditions.
+  Record transitive trusted dependencies; repeating an axiom in every wrapper's
+  `requires` does not remove the trust.
 - **Speculative generics.** Specialize scaffolding to the concrete type
   actually verified.
 
@@ -229,6 +247,12 @@ This is one of the most important patterns for keeping proofs fast.
 
 ## Nonlinear arithmetic
 
+First establish the runtime arithmetic semantics. Ghost `int`/`nat` arithmetic
+does not wrap like machine arithmetic; widths, overflow, casts, and signed
+division/remainder require an explicit relation. Check zero, extrema, and
+thresholds where admitted. The arithmetic reference in the review checklist
+explains ghost/exec differences; a proof over `nat` alone is insufficient.
+
 Z3 handles linear arithmetic well; nonlinear (`x * y` where neither is
 constant) is off by default. Three options:
 
@@ -243,8 +267,8 @@ inequality with `nonlinear_arith` over the identity.
 
 ## Project layout and the production bridge
 
-Keep Verus proof files in a dedicated directory at the repository root,
-separate from the Cargo workspace:
+For repositories using standalone proofs, keep them in a dedicated directory at
+the repository root:
 
 ```text
 project/
@@ -264,21 +288,19 @@ Sub-files use `mod` declarations from the root and `use super::*` to share spec
 types and definitions. Run via
 `prover-tools verus run --proof-file verus/my_proofs.rs`.
 
-Verus is not a Cargo dependency: it compiles its own files. Production crate
-modules cannot be `use`d directly. Two bridges exist and both decay unless
-maintained:
+This layout is a project convention. Current Verus also supports Cargo-based
+verification of opted-in crates. Prefer verifying supported executable logic
+directly, through the repository's pinned runner/toolchain. No migration is
+required merely to maintain a standalone proof.
 
-- **Spec mirror.** Mirror production structs as `spec` structs and keep
-  them in sync by code review. Document, on each spec item, which runtime type
-  and function it models; spec items are public API.
-- **`#[path]` import.** Pull the production type in directly, and add a
-  CI check that the path and the referenced type still exist, because Verus
-  will not notice a rename until the proof is next run.
-
-A proof over an idealized structure (`Seq<nat>`) says nothing about a
-differently shaped runtime structure (`BTreeMap`) until an explicit refinement
-lemma connects them. Reviewers look for that bridge; "the lemmas here do not
-justify the shipped implementation" is the finding when it is absent.
+For a separate model, identify the runtime types and operations, state the
+abstraction relation, and establish refinement for the actual transition. A
+`Seq<nat>` model does not establish a `BTreeMap` implementation by resemblance.
+An import, hash, or source witness establishes provenance or detects drift; it
+does not establish semantic equivalence. Focused bridge tests through the
+public wrapper, conversions, and production configuration provide sampled
+evidence and must be described as tests. Unverified callers must establish the
+verified API's preconditions through runtime checks or encapsulation.
 
 ## Project integration
 
@@ -292,6 +314,11 @@ justify the shipped implementation" is the finding when it is absent.
 - Record in the developers' guide which properties each proof file
   covers and which it does not, and keep ExecPlan `Status:` and ADR text in
   agreement with the proofs.
+- Establish explicit admissible witnesses for material preconditions and
+  outcomes without assuming the predicate being witnessed. This shows
+  nonemptiness, not domain completeness. Challenge important properties and
+  production bridges with relevant wrong behaviour; setup errors, unrelated
+  failures, and timeouts do not count as successful negative controls.
 - The full pre-submission checklist is in
   [`references/review-failure-modes.md`](references/review-failure-modes.md).
 
@@ -313,9 +340,8 @@ justify the shipped implementation" is the finding when it is absent.
   matching. Bind an auxiliary variable and assert its bounds first.
 - **`reveal(name)`** is required before reasoning about opaque `vstd`
   definitions such as `total_ordering`.
-- **The mirror is part of the proof.** A spec struct or `#[path]` import
-  that has drifted from production makes every lemma downstream a statement
-  about nothing.
+- **The bridge limits the claim.** A valid model proof remains a model proof
+  when production changes; re-establish its relationship to executable code.
 
 ## References
 
@@ -331,8 +357,8 @@ justify the shipped implementation" is the finding when it is absent.
   canonicalisation proof, an inductive concat lemma, and a total-ordering
   composition.
 - [`references/verus-proof-example.rs`](references/verus-proof-example.rs)
-  for a self-contained Rust source illustrating the project layout, spec
-  structs, and lemma composition.
+  for a schematic Rust source illustrating the project layout, spec structs,
+  and lemma composition.
 - The survey behind this guidance:
   `docs/verification-review-failure-modes.md` in the catalogue repository.
 

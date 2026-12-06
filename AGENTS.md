@@ -7,7 +7,8 @@ tracked files.
 
 Prefer Makefile targets over running commands directly. Run all four commit
 gates sequentially rather than in parallel; the `uv`-managed tools share a
-cache, and `make test` runs the Polonius compiler controls before pytest.
+cache, and `make test` runs the Polonius compiler controls and the locked
+reference example tests before pytest.
 
 Run these gates in order before committing:
 
@@ -28,7 +29,8 @@ and CI use. `make typecheck` runs strict mypy on
 `tests/test_polonius_protocol.py` and `tests/polonius_compile_matrix.py`; both
 tools come from the pinned `dev` dependency group through `uv`. `make test`
 requires `rustup`'s `rustc` proxy on `PATH` and the installed
-`nightly-2026-08-27` toolchain for its Polonius fixture matrix.
+`nightly-2026-08-27` toolchain for its Polonius fixture matrix and reference
+example tests.
 
 ## Changes under `skills/`
 
