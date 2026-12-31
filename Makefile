@@ -7,7 +7,7 @@ MDTABLEFIX ?= mdtablefix
 MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
-.PHONY: fmt check-fmt typecheck markdownlint nixie lint skill-frontmatter-lint skill-metadata-lint skill-manifest-validate skill-manifest-check test test-polonius test-examples
+.PHONY: fmt check-fmt typecheck markdownlint nixie lint skill-frontmatter-lint skill-metadata-lint skill-manifest-validate skill-manifest-check test test-polonius test-examples yamllint actionlint
 
 # The skill manifest contract. SKILL_DIRS defaults to every shipped skill and
 # can be overridden to check one skill or a test fixture, for example
@@ -63,7 +63,7 @@ interrogate: ## Enforce complete Python docstring coverage
 	    exit 1; \
 	  fi
 
-lint: markdownlint nixie skill-manifest-check interrogate
+lint: markdownlint nixie skill-manifest-check interrogate yamllint actionlint
 
 # `set -e` matters: without it the shell loop exits with the status of its final
 # iteration, so a conformant trailing skill masks a malformed earlier one.
@@ -108,3 +108,14 @@ test-examples:
 		echo "cargo test $$manifest"; \
 		cargo +nightly-2026-08-27 test --locked --manifest-path "$$manifest"; \
 	done
+
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files --cached -- '*.yml' '*.yaml' >/dev/null
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)

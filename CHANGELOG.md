@@ -117,6 +117,8 @@ The format is based on [Common Changelog](https://common-changelog.org).
 
 ### Changed
 
+- `make lint` now lints every tracked YAML file strictly and runs `actionlint`
+  over the workflows, and CI runs it.
 - `kani`, `verus`, and `proptest`: distinguish checked claims, assumptions,
   generated domains, and actual run outcomes. Require intended failures for
   sensitivity controls, review abstraction boundaries, and link relevant
