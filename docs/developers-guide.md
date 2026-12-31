@@ -70,6 +70,9 @@ the pinned `dev` dependency group. The mypy target covers
 Polonius target invokes `python3 tests/polonius_compile_matrix.py`, which
 requires the pinned nightly through the `rustup` `rustc` proxy on `PATH`.
 
+`make lint` also runs `yamllint --strict` over every tracked YAML file and
+`actionlint` over the workflows; put actionlint and ShellCheck on `PATH`.
+
 `make lint` is the whole lint gate: it runs `markdownlint`, `nixie`, and
 `skill-manifest-check`. `make skill-manifest-check` in turn aggregates
 `skill-frontmatter-lint`, `skill-metadata-lint`, and `skill-manifest-validate`.
